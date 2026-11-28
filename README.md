@@ -75,7 +75,9 @@ Busca el **fantasma** en la barra de menú:
 | Relleno con ojos cerrados | Modo Ghost: despierto y con la pantalla apagada |
 | Batería baja | En pausa por batería baja |
 
-- **Clic**: abre el panel (interruptor, Modo Ghost, temporizador, estado en vivo).
+- **Clic**: abre el panel (interruptor, modo Normal/Sonámbulo, tapa cerrada, Modo Ghost,
+  duración, estado en vivo). **Ajustes…** se abre dentro del mismo panel; vuelves con
+  **‹ Volver** o `Esc`.
 - **Clic derecho**: activa/desactiva "mantener despierto".
 - **⌥ + clic**: entra o sale del Modo Ghost.
 
@@ -83,13 +85,20 @@ Busca el **fantasma** en la barra de menú:
 
 - Con la pantalla encendida → mantiene el Mac despierto y **apaga la pantalla**.
 - Con la pantalla apagada → **la enciende** y sale del Modo Ghost.
+- Si Ghost estaba apagado cuando entraste en Modo Ghost, al salir el Mac vuelve a su
+  reposo normal (no se queda despierto sin límite).
 
 La tecla nunca llega a la app que tengas delante. Puedes cambiar el atajo en Ajustes.
 
-### Temporizador
+### Duración
 
-15 min, 30 min, 1 h, 2 h, 4 h o sin límite, con cuenta atrás en el panel. Al terminar,
-el Mac vuelve a su reposo normal.
+15 min, 30 min, 1 h, 2 h, 4 h o sin límite, con cuenta atrás en el panel. Con **⋯** eliges
+una hora concreta («hasta las 18:00») y con **+15 min** alargas la sesión en curso
+(`ghost more` desde la terminal). Al terminar, el Mac vuelve a su reposo normal.
+
+Si apagas el interruptor mientras un trigger (una app, CPU o red) mantiene el Mac
+despierto, Ghost lo ignora hasta que deje de estar activo: el interruptor siempre dice
+la verdad.
 
 ### Triggers inteligentes (Ajustes)
 
@@ -109,9 +118,9 @@ desactiva solo y el Mac vuelve a poder dormir.
 
 Por defecto Ghost deja que la pantalla se apague según tus ajustes. Si quieres que **la
 pantalla también siga encendida** (para leer, presentar, mirar un panel o un vídeo sin
-tocar nada), activa **«Modo Sonámbulo»** en el panel o usa `ghost sonambulo on`.
+tocar nada), elige **Sonámbulo** en el selector del panel o usa `ghost sonambulo on`.
 
-- Es **alternativo** a «Mantener Mac despierto»: al activar uno se desactiva el otro.
+- Es la alternativa a **Normal**: el selector elige uno u otro.
   Al apagar Sonámbulo, el Mac vuelve a su reposo normal. El temporizador y la protección
   de batería funcionan igual.
 - El icono de la barra muestra el fantasma con una **«z»**.
@@ -155,6 +164,7 @@ ghost lid on|off      # seguir despierto con la tapa cerrada
 ghost off             # vuelve al reposo normal
 ghost status          # estado (añade --json para scripts)
 ghost login on|off    # abrir Ghost al iniciar sesión
+ghost more [15m]      # alargar la sesión (15 min por defecto)
 ghost settings        # abrir ajustes
 ghost quit            # cerrar Ghost
 ```

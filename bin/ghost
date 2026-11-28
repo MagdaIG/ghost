@@ -25,7 +25,8 @@ Uso:
   ghost lid on|off      Seguir despierto también con la tapa cerrada (pide contraseña la 1.ª vez)
   ghost status [--json] Ver el estado actual
   ghost login on|off    Abrir Ghost al iniciar sesión (sí/no)
-  ghost settings        Abrir la ventana de ajustes
+  ghost settings        Abrir los ajustes (dentro del panel)
+  ghost more [min]      Alargar el temporizador (15 min por defecto)
   ghost launch          Iniciar Ghost.app
   ghost quit            Cerrar Ghost.app (libera todas las aserciones de energía)
   ghost version         Mostrar la versión
@@ -265,6 +266,11 @@ case "$command" in
     esac
     ;;
   settings|preferences) send "settings" ;;
+  more|extend)
+    if [ $# -gt 0 ]; then
+      if ! minutes="$(parse_minutes "$1")"; then echo "✖ Duración no válida: '$1'." >&2; exit 2; fi
+    else minutes=15; fi
+    send "extend?minutes=$minutes"; print_status ;;
   launch|open) open -g -b "$BUNDLE_ID" && wait_until_running && echo "✔ Ghost está en ejecución." ;;
   quit) if is_running; then open -g "ghost://quit"; echo "✔ Ghost cerrado."; else echo "Ghost no estaba en ejecución."; fi ;;
   version|--version|-v) echo "ghost $VERSION" ;;

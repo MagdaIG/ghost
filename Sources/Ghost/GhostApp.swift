@@ -21,13 +21,13 @@ enum GhostApp {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var controller: GhostController { .shared }
     private var settings: GhostSettings { .shared }
 
     private var statusItem: NSStatusItem?
     private let popover = NSPopover()
-    private var settingsWindow: NSWindow?
+    private let router = PanelRouter()
     private var cancellables = Set<AnyCancellable>()
 
     // MARK: Ciclo de vida
@@ -138,12 +138,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func configurePopover() {
         popover.behavior = .transient
         popover.animates = true
-        popover.appearance = NSAppearance(named: .darkAqua)
+        popover.delegate = self
 
         let root = GhostMenuBarView(
             controller: controller,
             settings: settings,
-            openSettings: { [weak self] in self?.showSettings() },
+            router: router,
             quit: { NSApp.terminate(nil) }
         )
         let hosting = NSHostingController(rootView: root)
@@ -162,22 +162,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popover.contentViewController?.view.window?.makeKey()
     }
 
-    // MARK: Ajustes
+    /// Al cerrarse el panel, la próxima vez se abre en la página principal.
+    func popoverDidClose(_ notification: Notification) {
+        router.page = .main
+    }
+
+    // MARK: Ajustes (dentro del mismo panel, con «‹ Volver»)
 
     @objc private func showSettings() {
-        popover.performClose(nil)
-        if settingsWindow == nil {
-            let hosting = NSHostingController(rootView: GhostSettingsView(settings: settings, controller: controller))
-            let window = NSWindow(contentViewController: hosting)
-            window.title = "Ajustes de Ghost"
-            window.styleMask = [.titled, .closable, .miniaturizable]
-            window.isReleasedWhenClosed = false
-            window.appearance = NSAppearance(named: .darkAqua)
-            window.center()
-            settingsWindow = window
-        }
-        NSApp.activate()
-        settingsWindow?.makeKeyAndOrderFront(nil)
+        router.page = .settings
+        showPopover()
     }
 
     // MARK: Menú principal

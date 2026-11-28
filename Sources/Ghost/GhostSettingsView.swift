@@ -169,9 +169,9 @@ struct GhostSettingsView: View {
             batterySection
             triggersSection
             automationSection
+            aboutSection
         }
         .formStyle(.grouped)
-        .frame(width: 500, height: 680)
         .onAppear { loginStatus = LoginItem.status }
     }
 
@@ -344,22 +344,25 @@ struct GhostSettingsView: View {
         Section {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach([
-                    "ghost on            # despierto sin límite",
-                    "ghost on 2h         # despierto 2 horas",
-                    "ghost sleep         # Modo Ghost (apaga pantalla)",
-                    "ghost wake          # enciende la pantalla",
-                    "ghost off           # vuelve al reposo normal",
-                    "ghost status        # estado actual"
+                    "ghost on [2h]          # despierto (sin límite o 2 h)",
+                    "ghost off              # reposo normal",
+                    "ghost sleep            # Modo Ghost: apaga la pantalla",
+                    "ghost curtain          # Modo Ghost con cortina negra",
+                    "ghost wake             # enciende la pantalla",
+                    "ghost sonambulo on|off # pantalla siempre encendida",
+                    "ghost lid on|off       # también con la tapa cerrada",
+                    "ghost status [--json]  # estado actual"
                 ], id: \.self) { line in
                     Text(line).font(.system(.caption, design: .monospaced))
                 }
             }
             .textSelection(.enabled)
 
-            LabeledContent("Comando instalado") {
-                Text(cliPath ?? "No encontrado (ejecuta ./install.sh)")
+            LabeledContent("Comando ghost") {
+                Text(cliPath ?? "No instalado")
                     .font(.caption)
                     .foregroundStyle(cliPath == nil ? Color.orange : Color.secondary)
+                    .textSelection(.enabled)
             }
 
             HStack {
@@ -377,11 +380,45 @@ struct GhostSettingsView: View {
         } header: {
             Text("Terminal y Atajos")
         } footer: {
-            Text("URLs disponibles: ghost://on?minutes=30, ghost://off, ghost://toggle, ghost://sleep, ghost://wake, ghost://curtain, ghost://settings")
+            Text("URLs: ghost://on?minutes=30, ghost://on?hours=2, ghost://off, ghost://toggle, ghost://extend?minutes=15, ghost://sleep, ghost://curtain, ghost://wake, ghost://toggle-ghost, ghost://sonambulo-on, ghost://sonambulo-off, ghost://lid-on, ghost://lid-off, ghost://settings, ghost://quit")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
         }
+    }
+
+    // MARK: Acerca de
+
+    private var aboutSection: some View {
+        Section("Acerca de") {
+            HStack(spacing: 12) {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .frame(width: 48, height: 48)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Ghost \(Self.appVersion)").font(.headline)
+                    Text("Tu Mac sigue trabajando. La pantalla, no.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text("Sin telemetría ni conexiones de red.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            HStack {
+                Link("Novedades y descargas", destination: URL(string: "https://github.com/MagdaIG/ghost/releases")!)
+                Spacer()
+                Link("Código fuente", destination: URL(string: "https://github.com/MagdaIG/ghost")!)
+            }
+            .font(.caption)
+        }
+    }
+
+    static var appVersion: String {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String
+        return build.map { "\(short) (\($0))" } ?? short
     }
 
     // MARK: Helpers
@@ -393,7 +430,7 @@ struct GhostSettingsView: View {
     }
 
     private var cliPath: String? {
-        let candidates = ["/usr/local/bin/ghost", NSHomeDirectory() + "/.local/bin/ghost"]
+        let candidates = ["/usr/local/bin/ghost", "/opt/homebrew/bin/ghost", NSHomeDirectory() + "/.local/bin/ghost"]
         return candidates.first { FileManager.default.fileExists(atPath: $0) }
     }
 
