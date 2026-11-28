@@ -60,6 +60,9 @@ final class GhostController: ObservableObject {
 
     static let monitorInterval: TimeInterval = 5
     static let triggerCooldown: TimeInterval = 60
+    /// Umbrales automáticos de los triggers de CPU y red (sin ajustes que tocar).
+    static let cpuThreshold: Double = 50
+    static let networkThresholdKBps: Double = 500
     /// Un agente de IA cuenta como "trabajando" hasta 2 min después de su último pico
     /// (mientras espera la respuesta del modelo apenas usa CPU).
     static let agentCooldown: TimeInterval = 120
@@ -212,7 +215,6 @@ final class GhostController: ObservableObject {
 
     func disable() {
         manualAwake = false
-        lidModeActive = false
         sleepwalkerActive = false
         selectedDuration = nil
         sessionEndsAt = nil
@@ -221,22 +223,60 @@ final class GhostController: ObservableObject {
         reconcile()
     }
 
-    /// Apagado pedido por el usuario (interruptor, `ghost off`, clic derecho): cierra la
-    /// sesión manual, sale del Modo Ghost y silencia los triggers que estén activos ahora
-    /// mismo, para que el Mac vuelva de verdad a su reposo normal.
-    func turnOff() {
-        offByUser = true
+    // MARK: - Modo del selector: Apagado · Despierto · Sonámbulo
+
+    enum Mode: Hashable { case off, awake, sleepwalker }
+
+    /// Lo que eligió el usuario en el selector. La tapa cerrada y los triggers van aparte.
+    var mode: Mode {
+        guard manualAwake else { return .off }
+        return sleepwalkerActive ? .sleepwalker : .awake
+    }
+
+    func setMode(_ newMode: Mode) {
+        switch newMode {
+        case .off:
+            guard manualAwake else { return }
+            stopManual()
+        case .awake:
+            if sleepwalkerActive {
+                sleepwalkerActive = false
+                reconcile()
+            } else if !manualAwake {
+                enable(.indefinite)
+            }
+        case .sleepwalker:
+            if !manualAwake { enable(.indefinite) }
+            guard manualAwake else { return }
+            sleepwalkerActive = true
+            reconcile()
+        }
+    }
+
+    /// Cierra la sesión manual (lo que eligió el usuario en el selector).
+    private func stopManual() {
         whenDoneTask?.cancel()
         whenDoneTask = nil
         if ghostModeActive { exitGhostMode() }
         sessionStartedByGhostMode = false
-        suppressedTriggers.formUnion(triggerReasons)
-        if !triggerReasons.isEmpty {
-            let names = triggerReasons.joined(separator: ", ")
-            notice = "Ignorando \(names) hasta que deje de estar activo."
-        }
-        triggerReasons = []
+        offByUser = true
         disable()
+    }
+
+    /// Ignora los triggers activos ahora mismo (apps, IA, CPU, red) hasta que terminen.
+    func ignoreTriggers() {
+        suppressedTriggers.formUnion(triggerReasons)
+        triggerReasons = []
+        offByUser = true
+        reconcile()
+    }
+
+    /// Apagar todo (clic derecho, `ghost off`): sesión, tapa cerrada y triggers activos.
+    func turnOff() {
+        lidModeActive = false
+        suppressedTriggers.formUnion(triggerReasons)
+        triggerReasons = []
+        stopManual()
     }
 
     func toggleAwake() {
@@ -258,47 +298,16 @@ final class GhostController: ObservableObject {
         enable(GhostDuration(minutes: min(max(1, minutes), Self.maxSessionMinutes)))
     }
 
-    // MARK: - Despierto vs. Sonámbulo (excluyentes en la UI)
+    // MARK: - Modo Sonámbulo (URL y CLI)
 
-    /// «Mantener Mac despierto» a secas: el Mac no duerme y la pantalla sí puede apagarse.
-    /// Incluye el caso en que lo mantiene despierto un trigger, para que el interruptor
-    /// diga lo mismo que el icono.
-    var awakeOnlyActive: Bool { isAwake && !sleepwalkerActive }
-
-    /// Interruptor «Mantener Mac despierto». Si estaba en Sonámbulo, cambia a este modo.
-    func setAwakeOnly(_ on: Bool) {
-        if on {
-            if sleepwalkerActive {
-                sleepwalkerActive = false
-                reconcile()
-            } else if !manualAwake {
-                enable(.indefinite)
-            }
-        } else {
-            turnOff()
-        }
-    }
-
-    // MARK: - Modo Sonámbulo
-
-    /// Mantiene también la pantalla encendida (como Caffeine). En Modo Ghost se suelta
-    /// para poder apagarla, y vuelve al salir. Es excluyente con «Mantener Mac despierto»:
-    /// al apagarlo, el Mac vuelve a su reposo normal (salvo que el Modo tapa cerrada siga activo).
+    /// Mantiene también la pantalla encendida. En Modo Ghost se suelta para poder apagarla,
+    /// y vuelve al salir. Apagarlo vuelve al reposo normal (la tapa cerrada sigue aparte).
     func setSleepwalker(_ on: Bool) {
-        guard on else {
-            guard sleepwalkerActive else { return }
-            if lidModeActive {
-                sleepwalkerActive = false
-                reconcile()
-            } else {
-                turnOff()
-            }
-            return
+        if on {
+            setMode(.sleepwalker)
+        } else if mode == .sleepwalker {
+            setMode(.off)
         }
-        if !manualAwake { enable(.indefinite) }
-        guard manualAwake else { return }
-        sleepwalkerActive = true
-        reconcile()
     }
 
     func toggleSleepwalker() {
@@ -309,9 +318,12 @@ final class GhostController: ObservableObject {
 
     /// Mantiene el Mac despierto también con la tapa cerrada (`pmset disablesleep`).
     /// La primera vez pide permiso de administrador con el diálogo de macOS.
+    /// Es independiente del selector: no enciende ni apaga «Despierto» ni «Sonámbulo».
     func setLidMode(_ on: Bool) {
         guard on else {
+            guard lidModeActive else { return }
             lidModeActive = false
+            offByUser = true
             reconcile()
             return
         }
@@ -341,8 +353,6 @@ final class GhostController: ObservableObject {
             }
             return
         }
-        if !manualAwake { enable(.indefinite) }
-        guard manualAwake else { return }
         lidModeActive = true
         notice = "Puedes cerrar la tapa: el Mac seguirá despierto. No lo guardes en una mochila o funda."
         reconcile()
@@ -488,11 +498,11 @@ final class GhostController: ObservableObject {
         let now = Date()
         if let cpu = sampler.sampleCPUPercent() {
             cpuUsage = cpu
-            if settings.cpuTriggerEnabled, cpu >= settings.cpuThreshold { lastCPUHighAt = now }
+            if settings.cpuTriggerEnabled, cpu >= Self.cpuThreshold { lastCPUHighAt = now }
         }
         if let rate = sampler.sampleNetworkKBps() {
             networkKBps = rate
-            if settings.networkTriggerEnabled, rate >= settings.networkThresholdKBps { lastNetworkHighAt = now }
+            if settings.networkTriggerEnabled, rate >= Self.networkThresholdKBps { lastNetworkHighAt = now }
         }
         if settings.agentTriggerEnabled {
             for name in agentWatcher.busyAgents() { agentLastBusy[name] = now }
@@ -540,6 +550,7 @@ final class GhostController: ObservableObject {
             batteryLockout = true
             if curtain.isVisible { curtain.hide() }
             ghostModeActive = false
+            lidModeActive = false
             if manualAwake { disable() }
             notice = "Batería al \(status.percent ?? 0)% sin cargador: Ghost se desactivó para protegerla."
         } else if !isLow, batteryLockout {
@@ -592,11 +603,13 @@ final class GhostController: ObservableObject {
 
     /// Única fuente de verdad sobre la aserción de energía.
     private func reconcile() {
-        let shouldStayAwake = !batteryLockout && (manualAwake || !triggerReasons.isEmpty)
+        let shouldStayAwake = !batteryLockout && (manualAwake || lidModeActive || !triggerReasons.isEmpty)
 
         let reason: String
         if manualAwake {
             reason = sessionEndsAt == nil ? "Ghost: modo manual" : "Ghost: temporizador"
+        } else if lidModeActive {
+            reason = "Ghost: tapa cerrada"
         } else {
             reason = "Ghost: trigger (\(triggerReasons.joined(separator: ", ")))"
         }
@@ -604,7 +617,7 @@ final class GhostController: ObservableObject {
         if !power.setPreventSleep(shouldStayAwake, reason: reason), shouldStayAwake {
             notice = "macOS rechazó la aserción de energía. Revisa Console.app (proceso Ghost)."
         }
-        applyLidMode(lidModeActive && shouldStayAwake)
+        applyLidMode(lidModeActive && !batteryLockout)
 
         let keepDisplayOn = sleepwalkerActive && shouldStayAwake && !ghostModeActive
         if !power.setPreventDisplaySleep(keepDisplayOn), keepDisplayOn {
@@ -622,6 +635,7 @@ final class GhostController: ObservableObject {
     private func handleWhenDone(awake: Bool) {
         defer { wasAwake = awake }
         if awake {
+            offByUser = false
             if whenDoneTask != nil {
                 whenDoneTask?.cancel()
                 whenDoneTask = nil
@@ -676,6 +690,7 @@ final class GhostController: ObservableObject {
         if manualAwake, sleepwalkerActive { return "Sonámbulo · pantalla siempre encendida" }
         if manualAwake, lidModeActive { return "Despierto · también con la tapa cerrada" }
         if manualAwake { return sessionEndsAt == nil ? "Despierto · sin límite" : "Despierto · temporizador" }
+        if lidModeActive { return "Despierto · tapa cerrada" }
         if !triggerReasons.isEmpty { return "Despierto por " + triggerReasons.joined(separator: ", ") }
         return "Inactivo · el Mac duerme con normalidad"
     }

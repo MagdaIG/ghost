@@ -101,8 +101,8 @@ Busca el **fantasma** en la barra de menú:
 | Relleno con ojos cerrados | Modo Ghost: despierto y con la pantalla apagada |
 | Batería baja | En pausa por batería baja |
 
-- **Clic**: abre el panel (interruptor, modo Normal/Sonámbulo, tapa cerrada, Modo Ghost,
-  duración, estado en vivo). **Ajustes…** se abre dentro del mismo panel; vuelves con
+- **Clic**: abre el panel (selector **Apagado · Despierto · Sonámbulo**, tapa cerrada,
+  Modo Ghost, duración, estado en vivo). **Ajustes…** se abre dentro del mismo panel; vuelves con
   **‹ Volver** o `Esc`.
 - **Clic derecho**: activa/desactiva "mantener despierto".
 - **⌥ + clic**: entra o sale del Modo Ghost.
@@ -119,18 +119,17 @@ La tecla nunca llega a la app que tengas delante. Puedes cambiar el atajo en Aju
 ### Duración
 
 15 min, 30 min, 1 h, 2 h, 4 h o sin límite, con cuenta atrás en el panel. Con **⋯** eliges
-una hora concreta («hasta las 18:00») y con **+15 min** alargas la sesión en curso
+una hora concreta («hasta las 18:00», se aplica al cambiarla) y con **+15 min** alargas la sesión en curso
 (`ghost more` desde la terminal). Al terminar, el Mac vuelve a su reposo normal.
 
-Si apagas el interruptor mientras un trigger (una app, CPU o red) mantiene el Mac
-despierto, Ghost lo ignora hasta que deje de estar activo: el interruptor siempre dice
-la verdad.
+Si el Mac está despierto por un trigger (una app, un agente de IA, CPU o red), el panel lo
+dice y ofrece **Ignorar** hasta que termine.
 
 ### Triggers inteligentes (Ajustes)
 
 - **Apps**: mantener despierto mientras Docker, Xcode, tu cliente de torrent, etc. estén abiertos.
-- **CPU**: mientras el uso supere un umbral (10–100 %).
-- **Red**: mientras el tráfico supere un umbral (100 KB/s – 10 MB/s).
+- **Mac muy ocupado**: mientras la CPU supere el 50 %.
+- **Descargas o subidas**: mientras el tráfico supere 500 KB/s.
 
 CPU y red se mantienen 60 s después de bajar del umbral para no cortar una descarga
 irregular.
@@ -176,7 +175,7 @@ Por defecto Ghost deja que la pantalla se apague según tus ajustes. Si quieres 
 pantalla también siga encendida** (para leer, presentar, mirar un panel o un vídeo sin
 tocar nada), elige **Sonámbulo** en el selector del panel o usa `ghost sonambulo on`.
 
-- Es la alternativa a **Normal**: el selector elige uno u otro.
+- Es una de las tres opciones del selector (Apagado · Despierto · Sonámbulo).
   Al apagar Sonámbulo, el Mac vuelve a su reposo normal. El temporizador y la protección
   de batería funcionan igual.
 - El icono de la barra muestra el fantasma con una **«z»**.
@@ -193,8 +192,9 @@ descargas o servidores en marcha.
 - La **primera vez** macOS te pide la contraseña. Ghost instala una regla en
   `/etc/sudoers.d/ghost` que solo permite ejecutar sin contraseña
   `pmset -a disablesleep 1` y `pmset -a disablesleep 0`. Nada más.
-- Se desactiva solo al apagar Ghost o «Mantener despierto», al terminar el temporizador
-  y por batería baja. Si Ghost se cerrara de forma inesperada, lo restaura al volver a
+- Es **independiente** del selector: no enciende ni apaga «Despierto» o «Sonámbulo», y por sí
+  solo mantiene el Mac despierto. Se desactiva cuando lo apagas tú, con `ghost off`, al
+  salir de Ghost, por batería baja y si el Mac se calienta demasiado. Si Ghost se cerrara de forma inesperada, lo restaura al volver a
   abrirse (activa el inicio automático con `ghost login on` para más tranquilidad).
 - ⚠️ **Déjalo sobre una mesa, nunca en una mochila o funda**: sin dormir se calienta y
   gasta batería. Para muchas horas, enchúfalo.

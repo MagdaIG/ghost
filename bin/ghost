@@ -182,6 +182,8 @@ print_status() {
       awake_text="sí · temporizador, quedan $(format_remaining "$remaining")"
     elif [ "$manual" -eq 1 ]; then
       awake_text="sí · sin límite"
+    elif [ "$lid" = "1" ] && [ -z "$triggers" ]; then
+      awake_text="sí · tapa cerrada"
     else
       awake_text="sí · por triggers"
     fi
