@@ -185,9 +185,6 @@ struct GhostMenuBarView: View {
             modeCard
             ghostModeButton
             timerSection
-            if !controller.triggerReasons.isEmpty {
-                triggerChips
-            }
             if let notice = controller.notice {
                 noticeView(notice)
             }
@@ -487,27 +484,7 @@ struct GhostMenuBarView: View {
         .help(help)
     }
 
-    // MARK: Triggers y avisos
-
-    private var triggerChips: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "bolt.fill")
-                .font(.caption2)
-                .foregroundStyle(.yellow)
-            Text("Despierto por:")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-            ForEach(controller.triggerReasons, id: \.self) { reason in
-                Text(reason)
-                    .font(.caption2.weight(.medium))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(cardFill))
-            }
-            Spacer(minLength: 0)
-        }
-        .help("Lo que mantiene el Mac despierto ahora: apps vigiladas, agentes de IA trabajando, `ghost run`, CPU o red. Se configuran en Ajustes.")
-    }
+    // MARK: Avisos
 
     private func noticeView(_ text: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
