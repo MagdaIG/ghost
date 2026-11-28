@@ -159,6 +159,7 @@ struct GhostMenuBarView: View {
     @ObservedObject var controller: GhostController
     @ObservedObject var settings: GhostSettings
     @ObservedObject var router: PanelRouter
+    @ObservedObject private var stats = GhostStats.shared
     let quit: () -> Void
 
     @State private var showingUntilPicker = false
@@ -191,6 +192,12 @@ struct GhostMenuBarView: View {
                 noticeView(notice)
             }
             statsRow
+            if stats.awakeSeconds >= 60 {
+                Text(todaySummary)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 4)
+            }
             Divider().opacity(0.4)
             footer
         }
@@ -531,6 +538,14 @@ struct GhostMenuBarView: View {
                  value: controller.battery.percent.map { "\($0)%" } ?? "AC")
         }
         .padding(.horizontal, 4)
+    }
+
+    private var todaySummary: String {
+        var text = "Hoy: \(GhostStats.format(stats.awakeSeconds)) despierto"
+        if stats.screenOffSeconds >= 60 {
+            text += " · \(GhostStats.format(stats.screenOffSeconds)) con la pantalla apagada"
+        }
+        return text
     }
 
     private var batterySymbol: String {

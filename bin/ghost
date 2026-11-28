@@ -23,6 +23,7 @@ Uso:
   ghost wake            Encender la pantalla y salir del Modo Ghost
   ghost sonambulo on|off  Modo Sonámbulo: mantener también la pantalla encendida
   ghost lid on|off      Seguir despierto también con la tapa cerrada (pide contraseña la 1.ª vez)
+  ghost run -- <comando>  Mantener despierto mientras corre ese comando (sale con su código)
   ghost status [--json] Ver el estado actual
   ghost login on|off    Abrir Ghost al iniciar sesión (sí/no)
   ghost settings        Abrir los ajustes (dentro del panel)
@@ -33,6 +34,7 @@ Uso:
 
 Ejemplos:
   ghost on 2h && ghost sleep     # 2 horas despierto con la pantalla apagada
+  ghost run -- npm run build     # despierto solo mientras compila
   ghost status --json
 EOF
 }
@@ -266,6 +268,19 @@ case "$command" in
     esac
     ;;
   settings|preferences) send "settings" ;;
+  run)
+    [ "${1:-}" = "--" ] && shift
+    if [ $# -eq 0 ]; then echo "Uso: ghost run -- <comando> [argumentos]" >&2; exit 2; fi
+    hold_name="$(basename -- "$1" | LC_ALL=C tr -cd 'A-Za-z0-9._-' | cut -c1-40)"
+    send "hold?pid=$$&name=${hold_name:-comando}"
+    echo "👻 Ghost mantiene el Mac despierto mientras corre: $*" >&2
+    trap 'open -g "ghost://release?pid=$$" >/dev/null 2>&1 || true' EXIT
+    set +e
+    "$@"
+    run_status=$?
+    set -e
+    exit "$run_status"
+    ;;
   more|extend)
     if [ $# -gt 0 ]; then
       if ! minutes="$(parse_minutes "$1")"; then echo "✖ Duración no válida: '$1'." >&2; exit 2; fi

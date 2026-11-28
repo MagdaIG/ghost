@@ -23,6 +23,22 @@ final class GhostSettings: ObservableObject {
         static let cpuThreshold = "cpuThreshold"
         static let networkTriggerEnabled = "networkTriggerEnabled"
         static let networkThresholdKBps = "networkThresholdKBps"
+        static let agentTriggerEnabled = "agentTriggerEnabled"
+        static let whenDone = "whenDone"
+        static let lockOnGhostMode = "lockOnGhostMode"
+    }
+
+    /// Qué hacer cuando termina todo lo que mantenía el Mac despierto (y no hay nadie delante).
+    enum WhenDone: String, CaseIterable, Identifiable {
+        case nothing, sleep, lock
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .nothing: return "Nada (reposo normal)"
+            case .sleep: return "Dormir el Mac"
+            case .lock: return "Bloquear el Mac"
+            }
+        }
     }
 
     @Published var hotkey: GhostShortcut {
@@ -57,6 +73,15 @@ final class GhostSettings: ObservableObject {
     @Published var networkThresholdKBps: Double {
         didSet { defaults.set(networkThresholdKBps, forKey: Key.networkThresholdKBps) }
     }
+    @Published var agentTriggerEnabled: Bool {
+        didSet { defaults.set(agentTriggerEnabled, forKey: Key.agentTriggerEnabled) }
+    }
+    @Published var whenDone: WhenDone {
+        didSet { defaults.set(whenDone.rawValue, forKey: Key.whenDone) }
+    }
+    @Published var lockOnGhostMode: Bool {
+        didSet { defaults.set(lockOnGhostMode, forKey: Key.lockOnGhostMode) }
+    }
 
     private init() {
         defaults.register(defaults: [
@@ -68,7 +93,10 @@ final class GhostSettings: ObservableObject {
             Key.cpuTriggerEnabled: false,
             Key.cpuThreshold: 60.0,
             Key.networkTriggerEnabled: false,
-            Key.networkThresholdKBps: 500.0
+            Key.networkThresholdKBps: 500.0,
+            Key.agentTriggerEnabled: true,
+            Key.whenDone: WhenDone.nothing.rawValue,
+            Key.lockOnGhostMode: false
         ])
 
         if let data = defaults.data(forKey: Key.hotkey),
@@ -86,6 +114,9 @@ final class GhostSettings: ObservableObject {
         cpuThreshold = defaults.double(forKey: Key.cpuThreshold)
         networkTriggerEnabled = defaults.bool(forKey: Key.networkTriggerEnabled)
         networkThresholdKBps = defaults.double(forKey: Key.networkThresholdKBps)
+        agentTriggerEnabled = defaults.bool(forKey: Key.agentTriggerEnabled)
+        whenDone = WhenDone(rawValue: defaults.string(forKey: Key.whenDone) ?? "") ?? .nothing
+        lockOnGhostMode = defaults.bool(forKey: Key.lockOnGhostMode)
     }
 
     func addWatchedApp(_ identifier: String) {
@@ -166,8 +197,9 @@ struct GhostSettingsView: View {
     var body: some View {
         Form {
             generalSection
-            batterySection
             triggersSection
+            whenDoneSection
+            batterySection
             automationSection
             aboutSection
         }
@@ -215,6 +247,9 @@ struct GhostSettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            Toggle("Bloquear el Mac al entrar en Modo Ghost", isOn: $settings.lockOnGhostMode)
+                .help("Apaga la pantalla y bloquea la sesión: el Mac sigue trabajando, pero nadie puede usarlo sin tu contraseña. No se aplica a la cortina negra.")
+
             Picker("Modo Ghost", selection: $settings.useBlackCurtain) {
                 Text("Apagar pantalla").tag(false)
                 Text("Cortina negra").tag(true)
@@ -235,6 +270,22 @@ struct GhostSettingsView: View {
 
     // MARK: Batería
 
+    private var whenDoneSection: some View {
+        Section {
+            Picker("Al terminar", selection: $settings.whenDone) {
+                ForEach(GhostSettings.WhenDone.allCases) { option in
+                    Text(option.label).tag(option)
+                }
+            }
+        } header: {
+            Text("Cuando termine el trabajo")
+        } footer: {
+            Text("Cuando acaba lo que mantenía el Mac despierto (el temporizador, un agente de IA, `ghost run`, una app o una descarga) y llevas más de 2 minutos sin tocarlo, Ghost espera 1 minuto más y lo duerme o lo bloquea. Ideal para dejarlo trabajando de noche. Si lo apagas tú, no hace nada.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
     private var batterySection: some View {
         Section("Protección de batería") {
             Toggle("Desactivar Ghost con batería baja", isOn: $settings.batteryProtectionEnabled)
@@ -251,6 +302,11 @@ struct GhostSettingsView: View {
 
     private var triggersSection: some View {
         Section {
+            Toggle("Mientras trabaja un agente de IA", isOn: $settings.agentTriggerEnabled)
+            Text("Claude Code, Codex, Gemini CLI, Aider, OpenCode, Cursor Agent… Solo cuando están trabajando (ellos o lo que ejecutan), no si están abiertos esperando. También: `ghost run -- comando` mantiene despierto mientras corre ese comando.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
             Toggle("Mantener despierto mientras estas apps estén abiertas", isOn: $settings.appTriggerEnabled)
 
             if settings.watchedApps.isEmpty {
