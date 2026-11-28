@@ -66,6 +66,12 @@ final class GhostController: ObservableObject {
     private var pendingDisplaySleep: Task<Void, Never>?
     private var lastCPUHighAt: Date?
     private var lastNetworkHighAt: Date?
+    /// Triggers que el usuario apagó a mano. Siguen ignorándose mientras la causa siga
+    /// presente (p. ej. Docker abierto); cuando desaparece, vuelven a funcionar solos.
+    private var suppressedTriggers: Set<String> = []
+    /// La sesión la abrió el Modo Ghost (el Mac estaba inactivo): al salir del Modo Ghost
+    /// se cierra también, para que el Mac no quede despierto sin límite por sorpresa.
+    private var sessionStartedByGhostMode = false
     private var cancellables = Set<AnyCancellable>()
     private var workspaceObservers: [NSObjectProtocol] = []
     private var statusWriteScheduled = false
@@ -155,6 +161,8 @@ final class GhostController: ObservableObject {
     // MARK: - Sesión manual y temporizador
 
     func enable(_ duration: GhostDuration) {
+        sessionStartedByGhostMode = false
+        suppressedTriggers = []
         refreshBattery()
         if batteryLockout {
             notice = "Batería por debajo de \(settings.batteryThreshold)% sin cargador: Ghost está en pausa para protegerla."
@@ -194,14 +202,46 @@ final class GhostController: ObservableObject {
         reconcile()
     }
 
+    /// Apagado pedido por el usuario (interruptor, `ghost off`, clic derecho): cierra la
+    /// sesión manual, sale del Modo Ghost y silencia los triggers que estén activos ahora
+    /// mismo, para que el Mac vuelva de verdad a su reposo normal.
+    func turnOff() {
+        if ghostModeActive { exitGhostMode() }
+        sessionStartedByGhostMode = false
+        suppressedTriggers.formUnion(triggerReasons)
+        if !triggerReasons.isEmpty {
+            let names = triggerReasons.joined(separator: ", ")
+            notice = "Ignorando \(names) hasta que deje de estar activo."
+        }
+        triggerReasons = []
+        disable()
+    }
+
     func toggleAwake() {
-        manualAwake ? disable() : enable(.indefinite)
+        isAwake ? turnOff() : enable(.indefinite)
+    }
+
+    /// Alarga la sesión temporizada (o la convierte en temporizada si no tenía límite).
+    func extend(minutes: Int) {
+        guard minutes > 0 else { return }
+        let base = max(sessionEndsAt ?? Date(), Date())
+        enable(until: base.addingTimeInterval(TimeInterval(minutes * 60)))
+    }
+
+    /// Mantiene despierto hasta una hora concreta (si ya pasó hoy, se entiende mañana).
+    func enable(until date: Date) {
+        var target = date
+        while target <= Date() { target = target.addingTimeInterval(24 * 3600) }
+        let minutes = Int((target.timeIntervalSinceNow / 60).rounded(.up))
+        enable(GhostDuration(minutes: min(max(1, minutes), Self.maxSessionMinutes)))
     }
 
     // MARK: - Despierto vs. Sonámbulo (excluyentes en la UI)
 
     /// «Mantener Mac despierto» a secas: el Mac no duerme y la pantalla sí puede apagarse.
-    var awakeOnlyActive: Bool { manualAwake && !sleepwalkerActive }
+    /// Incluye el caso en que lo mantiene despierto un trigger, para que el interruptor
+    /// diga lo mismo que el icono.
+    var awakeOnlyActive: Bool { isAwake && !sleepwalkerActive }
 
     /// Interruptor «Mantener Mac despierto». Si estaba en Sonámbulo, cambia a este modo.
     func setAwakeOnly(_ on: Bool) {
@@ -213,7 +253,7 @@ final class GhostController: ObservableObject {
                 enable(.indefinite)
             }
         } else {
-            disable()
+            turnOff()
         }
     }
 
@@ -229,7 +269,7 @@ final class GhostController: ObservableObject {
                 sleepwalkerActive = false
                 reconcile()
             } else {
-                disable()
+                turnOff()
             }
             return
         }
@@ -324,6 +364,7 @@ final class GhostController: ObservableObject {
     func enterGhostMode(forceCurtain: Bool = false) {
         if !manualAwake {
             enable(.indefinite)
+            sessionStartedByGhostMode = manualAwake
         }
         if batteryLockout {
             notice = "Modo Ghost no disponible: batería baja sin cargador."
@@ -348,7 +389,17 @@ final class GhostController: ObservableObject {
         ghostModeActive = false
         curtain.hide()
         power.wakeDisplay()
-        reconcile()
+        finishGhostSession()
+    }
+
+    /// Al salir del Modo Ghost: si fue él quien abrió la sesión, el Mac vuelve a su reposo normal.
+    private func finishGhostSession() {
+        if sessionStartedByGhostMode {
+            sessionStartedByGhostMode = false
+            disable()
+        } else {
+            reconcile()
+        }
     }
 
     /// Espera a que se suelten las teclas/botones: el key-up del propio atajo o del clic
@@ -382,7 +433,7 @@ final class GhostController: ObservableObject {
         // Si el usuario despierta la pantalla con el ratón/teclado, el Modo Ghost termina.
         if !asleep, ghostModeActive, !curtain.isVisible, pendingDisplaySleep == nil {
             ghostModeActive = false
-            reconcile()
+            finishGhostSession()
         }
         scheduleStatusWrite()
     }
@@ -391,7 +442,7 @@ final class GhostController: ObservableObject {
         curtainVisible = visible
         if !visible, ghostModeActive, !isDisplayAsleep, pendingDisplaySleep == nil {
             ghostModeActive = false
-            reconcile()
+            finishGhostSession()
         }
         scheduleStatusWrite()
     }
@@ -480,6 +531,10 @@ final class GhostController: ObservableObject {
             reasons.append("Red")
         }
 
+        // Lo que el usuario silenció sigue silenciado solo mientras siga presente.
+        suppressedTriggers.formIntersection(reasons)
+        reasons.removeAll { suppressedTriggers.contains($0) }
+
         if reasons != triggerReasons { triggerReasons = reasons }
     }
 
@@ -563,8 +618,12 @@ final class GhostController: ObservableObject {
                 enable(.indefinite)
             }
         case "off", "disable", "stop":
-            if ghostModeActive { exitGhostMode() }
-            disable()
+            turnOff()
+        case "extend", "more":
+            let raw = value("minutes") ?? "15"
+            if let number = Double(raw), number.isFinite, number > 0 {
+                extend(minutes: max(1, Int(min(number, Double(Self.maxSessionMinutes)))))
+            }
         case "toggle":
             toggleAwake()
         case "sleep", "ghost", "dark", "screen-off":
