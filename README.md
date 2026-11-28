@@ -109,6 +109,36 @@ la verdad.
 CPU y red se mantienen 60 s después de bajar del umbral para no cortar una descarga
 irregular.
 
+### Mientras trabaja tu IA o un comando
+
+- **Agentes de IA** (activado por defecto): Claude Code, Codex, Gemini CLI, Aider, OpenCode,
+  Cursor Agent… mantienen el Mac despierto **solo mientras están trabajando** (ellos o lo que
+  ejecutan: tests, compilaciones, npm). Un agente abierto esperando no cuenta. Ghost suma la
+  CPU del agente y de sus procesos hijos, en local; nada sale del Mac.
+- **`ghost run -- comando`**: despierto mientras corre ese comando, y devuelve su mismo
+  código de salida. Ej.: `ghost run -- npm run build`.
+
+### Cuando termine el trabajo (Ajustes)
+
+Elige **Dormir** o **Bloquear** el Mac cuando acabe lo que lo mantenía despierto (el
+temporizador, un agente, `ghost run`, una app…). Solo actúa si llevas más de 2 minutos sin
+tocar el Mac, avisa y espera 1 minuto más. Si lo apagas tú, no hace nada.
+
+### Bloquear al entrar en Modo Ghost (Ajustes)
+
+Apaga la pantalla **y bloquea la sesión**: el Mac sigue trabajando, pero nadie puede usarlo
+sin tu contraseña.
+
+### Guardia de temperatura
+
+Con «tapa cerrada» activo, si macOS avisa de temperatura alta, Ghost suelta ese modo y te
+avisa.
+
+### Resumen del día
+
+El panel muestra cuánto tiempo estuvo hoy el Mac despierto gracias a Ghost y cuánto de ese
+tiempo con la pantalla apagada.
+
 ### Protección de batería
 
 Si el MacBook está desenchufado y la batería baja del umbral (20 % por defecto), Ghost se
@@ -165,6 +195,7 @@ ghost off             # vuelve al reposo normal
 ghost status          # estado (añade --json para scripts)
 ghost login on|off    # abrir Ghost al iniciar sesión
 ghost more [15m]      # alargar la sesión (15 min por defecto)
+ghost run -- npm test # despierto solo mientras corre ese comando
 ghost settings        # abrir ajustes
 ghost quit            # cerrar Ghost
 ```

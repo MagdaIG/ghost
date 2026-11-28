@@ -159,6 +159,7 @@ struct GhostMenuBarView: View {
     @ObservedObject var controller: GhostController
     @ObservedObject var settings: GhostSettings
     @ObservedObject var router: PanelRouter
+    @ObservedObject private var stats = GhostStats.shared
     let quit: () -> Void
 
     @State private var showingUntilPicker = false
@@ -184,13 +185,16 @@ struct GhostMenuBarView: View {
             modeCard
             ghostModeButton
             timerSection
-            if !controller.triggerReasons.isEmpty {
-                triggerChips
-            }
             if let notice = controller.notice {
                 noticeView(notice)
             }
             statsRow
+            if stats.awakeSeconds >= 60 {
+                Text(todaySummary)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 4)
+            }
             Divider().opacity(0.4)
             footer
         }
@@ -480,23 +484,7 @@ struct GhostMenuBarView: View {
         .help(help)
     }
 
-    // MARK: Triggers y avisos
-
-    private var triggerChips: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "bolt.fill")
-                .font(.caption2)
-                .foregroundStyle(.yellow)
-            ForEach(controller.triggerReasons, id: \.self) { reason in
-                Text(reason)
-                    .font(.caption2.weight(.medium))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(cardFill))
-            }
-            Spacer(minLength: 0)
-        }
-    }
+    // MARK: Avisos
 
     private func noticeView(_ text: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
@@ -531,6 +519,14 @@ struct GhostMenuBarView: View {
                  value: controller.battery.percent.map { "\($0)%" } ?? "AC")
         }
         .padding(.horizontal, 4)
+    }
+
+    private var todaySummary: String {
+        var text = "Hoy: \(GhostStats.format(stats.awakeSeconds)) despierto"
+        if stats.screenOffSeconds >= 60 {
+            text += " · \(GhostStats.format(stats.screenOffSeconds)) con la pantalla apagada"
+        }
+        return text
     }
 
     private var batterySymbol: String {

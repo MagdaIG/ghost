@@ -30,6 +30,8 @@ final class GhostController: ObservableObject {
     var curtain: BlackCurtainManager { .shared }
     private var hotkeys: GhostHotkeyManager { .shared }
     private let sampler = SystemLoadSampler()
+    private let agentWatcher = AgentWatcher()
+    var stats: GhostStats { .shared }
 
     // Estado publicado para la UI.
     @Published private(set) var isAwake = false
@@ -58,6 +60,9 @@ final class GhostController: ObservableObject {
 
     static let monitorInterval: TimeInterval = 5
     static let triggerCooldown: TimeInterval = 60
+    /// Un agente de IA cuenta como "trabajando" hasta 2 min después de su último pico
+    /// (mientras espera la respuesta del modelo apenas usa CPU).
+    static let agentCooldown: TimeInterval = 120
     /// Tope de una sesión temporizada (30 días). Más allá, usar "sin límite".
     static let maxSessionMinutes = 30 * 24 * 60
 
@@ -72,6 +77,14 @@ final class GhostController: ObservableObject {
     /// La sesión la abrió el Modo Ghost (el Mac estaba inactivo): al salir del Modo Ghost
     /// se cierra también, para que el Mac no quede despierto sin límite por sorpresa.
     private var sessionStartedByGhostMode = false
+    /// Último momento en que cada agente de IA estuvo trabajando.
+    private var agentLastBusy: [String: Date] = [:]
+    /// Procesos que pidieron mantener el Mac despierto (`ghost run`): pid → nombre.
+    private(set) var holds: [pid_t: String] = [:]
+    /// Para «Al terminar»: el apagado lo pidió el usuario (entonces no se duerme/bloquea).
+    private var offByUser = false
+    private var wasAwake = false
+    private var whenDoneTask: Task<Void, Never>?
     private var cancellables = Set<AnyCancellable>()
     private var workspaceObservers: [NSObjectProtocol] = []
     private var statusWriteScheduled = false
@@ -135,6 +148,12 @@ final class GhostController: ObservableObject {
             }
             workspaceObservers.append(observer)
         }
+
+        workspaceObservers.append(NotificationCenter.default.addObserver(
+            forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.checkThermal() }
+        })
 
         let timer = Timer(timeInterval: Self.monitorInterval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
@@ -206,6 +225,9 @@ final class GhostController: ObservableObject {
     /// sesión manual, sale del Modo Ghost y silencia los triggers que estén activos ahora
     /// mismo, para que el Mac vuelva de verdad a su reposo normal.
     func turnOff() {
+        offByUser = true
+        whenDoneTask?.cancel()
+        whenDoneTask = nil
         if ghostModeActive { exitGhostMode() }
         sessionStartedByGhostMode = false
         suppressedTriggers.formUnion(triggerReasons)
@@ -417,6 +439,7 @@ final class GhostController: ObservableObject {
             self.pendingDisplaySleep = nil
             guard self.ghostModeActive else { return }
             self.power.sleepDisplayNow()
+            if self.settings.lockOnGhostMode { GhostSystem.lockScreen() }
         }
     }
 
@@ -471,11 +494,28 @@ final class GhostController: ObservableObject {
             networkKBps = rate
             if settings.networkTriggerEnabled, rate >= settings.networkThresholdKBps { lastNetworkHighAt = now }
         }
+        if settings.agentTriggerEnabled {
+            for name in agentWatcher.busyAgents() { agentLastBusy[name] = now }
+        } else {
+            agentLastBusy = [:]
+        }
         refreshBattery()
+        checkThermal()
         if let end = sessionEndsAt, now >= end {
             sessionExpired()
         }
         evaluateTriggers()
+        reconcile()
+        stats.record(awake: isAwake, screenOff: isAwake && (isDisplayAsleep || curtainVisible))
+    }
+
+    /// Guardia de temperatura: con la tapa cerrada el Mac no puede disipar bien el calor
+    /// (o está en una mochila). Si macOS avisa de temperatura alta, se suelta ese modo.
+    private func checkThermal() {
+        let state = ProcessInfo.processInfo.thermalState
+        guard lidModeActive, state == .serious || state == .critical else { return }
+        lidModeActive = false
+        notice = "El Mac está muy caliente: Ghost desactivó «tapa cerrada» para protegerlo. Ábrelo o ponlo en un sitio ventilado."
         reconcile()
     }
 
@@ -524,6 +564,18 @@ final class GhostController: ObservableObject {
             }
         }
 
+        holds = holds.filter { ProcessAlive.check($0.key) }
+        for name in holds.values.sorted() where !reasons.contains(name) {
+            reasons.append(name)
+        }
+
+        if settings.agentTriggerEnabled {
+            agentLastBusy = agentLastBusy.filter { now.timeIntervalSince($0.value) < Self.agentCooldown }
+            for name in agentLastBusy.keys.sorted() where !reasons.contains(name) {
+                reasons.append(name)
+            }
+        }
+
         if settings.cpuTriggerEnabled, let last = lastCPUHighAt, now.timeIntervalSince(last) < Self.triggerCooldown {
             reasons.append("CPU")
         }
@@ -561,7 +613,46 @@ final class GhostController: ObservableObject {
         }
         let awake = power.isPreventingSleep
         if awake != isAwake { isAwake = awake }
+        handleWhenDone(awake: awake)
         scheduleStatusWrite()
+    }
+
+    // MARK: - Al terminar (dormir / bloquear)
+
+    private func handleWhenDone(awake: Bool) {
+        defer { wasAwake = awake }
+        if awake {
+            if whenDoneTask != nil {
+                whenDoneTask?.cancel()
+                whenDoneTask = nil
+            }
+            return
+        }
+        let byUser = offByUser
+        offByUser = false
+        guard wasAwake, !byUser, !batteryLockout, settings.whenDone != .nothing else { return }
+
+        let action = settings.whenDone
+        notice = action == .sleep
+            ? "Todo terminó. Si nadie toca el Mac, se dormirá en 1 minuto."
+            : "Todo terminó. Si nadie toca el Mac, se bloqueará en 1 minuto."
+        whenDoneTask?.cancel()
+        whenDoneTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 60_000_000_000)
+            guard let self, !Task.isCancelled else { return }
+            self.whenDoneTask = nil
+            // 2 min sin tocarlo antes de terminar + el minuto de espera.
+            guard !self.isAwake, GhostSystem.secondsSinceUserInput >= 180 else {
+                self.notice = nil
+                return
+            }
+            self.notice = nil
+            switch action {
+            case .sleep: GhostSystem.sleepNow()
+            case .lock: GhostSystem.lockScreen()
+            case .nothing: break
+            }
+        }
     }
 
     private func applyLidMode(_ wanted: Bool) {
@@ -646,6 +737,19 @@ final class GhostController: ObservableObject {
             setLidMode(false)
         case "toggle-lid":
             toggleLidMode()
+        case "hold":
+            // `ghost run`: mantener despierto mientras viva este proceso.
+            guard let raw = value("pid"), let pid = Int32(raw), ProcessAlive.check(pid), holds.count < 64 else { return true }
+            let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._- "))
+            let cleaned = String((value("name") ?? "comando").unicodeScalars.filter { allowed.contains($0) }.prefix(40))
+            holds[pid] = cleaned.isEmpty ? "comando" : cleaned
+            notice = nil
+            evaluateTriggers()
+            reconcile()
+        case "release":
+            if let raw = value("pid"), let pid = Int32(raw) { holds[pid] = nil }
+            evaluateTriggers()
+            reconcile()
         case "status", "refresh":
             tick()
         default:
