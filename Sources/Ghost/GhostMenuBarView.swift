@@ -269,46 +269,30 @@ struct GhostMenuBarView: View {
         }
     }
 
-    // MARK: Modo (despierto / sonámbulo) y tapa cerrada
+    // MARK: Modo (Apagado · Despierto · Sonámbulo) y tapa cerrada
 
     private var modeCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 10) {
-                Image(systemName: controller.sleepwalkerActive ? "figure.walk" : "cup.and.saucer.fill")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(controller.isAwake ? .primary : .secondary)
-                    .frame(width: 20)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Mantener Mac despierto")
-                        .font(.system(size: 13, weight: .medium))
-                    Text(awakeSubtitle)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-                Spacer(minLength: 0)
-                Toggle("", isOn: Binding(
-                    get: { controller.isAwake },
-                    set: { $0 ? controller.setAwakeOnly(true) : controller.turnOff() }
-                ))
-                .toggleStyle(.switch)
-                .labelsHidden()
-                .controlSize(.small)
-                .disabled(controller.batteryLockout)
+            HStack(spacing: 5) {
+                modeButton(.off, "Apagado", symbol: "moon.zzz")
+                modeButton(.awake, "Despierto", symbol: "cup.and.saucer.fill")
+                modeButton(.sleepwalker, "Sonámbulo", symbol: "figure.walk")
             }
-
-            Picker("Modo", selection: Binding(
-                get: { controller.sleepwalkerActive },
-                set: { $0 ? controller.setSleepwalker(true) : controller.setAwakeOnly(true) }
-            )) {
-                Label("Normal", systemImage: "cup.and.saucer.fill").tag(false)
-                Label("Sonámbulo", systemImage: "figure.walk").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(maxWidth: .infinity)
             .disabled(controller.batteryLockout)
-            .help("Normal: la pantalla se apaga como siempre. Sonámbulo: la pantalla tampoco se apaga.")
+
+            HStack(spacing: 6) {
+                Text(modeCaption)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                if controller.mode == .off && !controller.triggerReasons.isEmpty {
+                    Button("Ignorar") { controller.ignoreTriggers() }
+                        .buttonStyle(.borderless)
+                        .font(.caption2.weight(.semibold))
+                        .help("Deja de mantener el Mac despierto por esto hasta que termine")
+                }
+            }
 
             Divider().opacity(0.5)
 
@@ -318,7 +302,7 @@ struct GhostMenuBarView: View {
                     .foregroundStyle(controller.lidModeActive ? .primary : .secondary)
                     .frame(width: 20)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("También con la tapa cerrada")
+                    Text("Funcionar con la tapa cerrada")
                         .font(.system(size: 12, weight: .medium))
                     Text(controller.lidAuthorizing
                          ? "Esperando tu contraseña (solo la primera vez)…"
@@ -345,15 +329,39 @@ struct GhostMenuBarView: View {
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(cardFill))
     }
 
-    private var awakeSubtitle: String {
-        if controller.batteryLockout { return "En pausa por batería baja" }
-        if controller.isAwake && !controller.manualAwake && !controller.triggerReasons.isEmpty {
-            return "Automático por " + controller.triggerReasons.joined(separator: ", ")
+    private func modeButton(_ mode: GhostController.Mode, _ title: String, symbol: String) -> some View {
+        let selected = controller.mode == mode
+        return Button {
+            controller.setMode(mode)
+        } label: {
+            VStack(spacing: 4) {
+                Image(systemName: symbol).font(.system(size: 13, weight: .medium))
+                Text(title).font(.system(size: 11, weight: .semibold, design: .rounded))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .foregroundStyle(selected ? Color(nsColor: .windowBackgroundColor) : Color.primary.opacity(0.85))
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(selected ? Color.primary.opacity(0.9) : Color.primary.opacity(0.06))
+            )
+            .contentShape(Rectangle())
         }
-        if !controller.isAwake { return "Apagado · el Mac duerme con normalidad" }
-        return controller.sleepwalkerActive
-            ? "La pantalla tampoco se apaga"
-            : "La pantalla se apaga como siempre"
+        .buttonStyle(.plain)
+    }
+
+    private var modeCaption: String {
+        if controller.batteryLockout { return "En pausa por batería baja." }
+        switch controller.mode {
+        case .off:
+            if !controller.triggerReasons.isEmpty { return "Ahora despierto automáticamente." }
+            if controller.lidModeActive { return "Despierto solo por la tapa cerrada." }
+            return "El Mac duerme con normalidad."
+        case .awake:
+            return "El Mac no se duerme; la pantalla se apaga como siempre."
+        case .sleepwalker:
+            return "Ni el Mac ni la pantalla se apagan."
+        }
     }
 
     // MARK: Modo Ghost
@@ -437,29 +445,37 @@ struct GhostMenuBarView: View {
                         if !selected { controller.enable(duration) }
                     }
                 }
-                chip("⋯", selected: controller.manualAwake && !isPresetSelected || showingUntilPicker,
+                chip("⋯", selected: controller.manualAwake && controller.selectedDuration != nil && !isPresetSelected,
                      help: "Hasta una hora concreta") {
-                    if !showingUntilPicker, let end = controller.sessionEndsAt { untilDate = end }
+                    if !showingUntilPicker {
+                        untilDate = controller.sessionEndsAt ?? Self.nextQuarterHour(after: Date().addingTimeInterval(3600))
+                    }
                     showingUntilPicker.toggle()
                 }
             }
             if showingUntilPicker {
                 HStack(spacing: 8) {
                     Text("Hasta las").font(.caption)
-                    DatePicker("", selection: $untilDate, displayedComponents: .hourAndMinute)
+                    DatePicker("", selection: Binding(
+                        get: { untilDate },
+                        set: { newValue in
+                            untilDate = newValue
+                            controller.enable(until: newValue)
+                        }
+                    ), displayedComponents: .hourAndMinute)
                         .labelsHidden()
                         .datePickerStyle(.field)
                         .fixedSize()
                     Spacer(minLength: 0)
-                    Button("Aplicar") {
-                        controller.enable(until: untilDate)
-                        showingUntilPicker = false
-                    }
-                    .controlSize(.small)
-                    .keyboardShortcut(.defaultAction)
                 }
             }
         }
+    }
+
+    /// Redondea hacia arriba al cuarto de hora (19:07 → 19:15).
+    private static func nextQuarterHour(after date: Date) -> Date {
+        let interval: TimeInterval = 15 * 60
+        return Date(timeIntervalSinceReferenceDate: (date.timeIntervalSinceReferenceDate / interval).rounded(.up) * interval)
     }
 
     private var isPresetSelected: Bool {

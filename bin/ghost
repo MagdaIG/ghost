@@ -5,7 +5,7 @@
 
 set -euo pipefail
 
-VERSION="1.0.0"
+VERSION="1.1.0"
 BUNDLE_ID="dev.ghost.Ghost"
 STATUS_FILE="$HOME/Library/Application Support/Ghost/status"
 PROC_PATTERN="Ghost.app/Contents/MacOS/Ghost"
@@ -182,6 +182,8 @@ print_status() {
       awake_text="sí · temporizador, quedan $(format_remaining "$remaining")"
     elif [ "$manual" -eq 1 ]; then
       awake_text="sí · sin límite"
+    elif [ "$lid" = "1" ] && [ -z "$triggers" ]; then
+      awake_text="sí · tapa cerrada"
     else
       awake_text="sí · por triggers"
     fi

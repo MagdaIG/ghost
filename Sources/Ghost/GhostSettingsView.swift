@@ -20,9 +20,7 @@ final class GhostSettings: ObservableObject {
         static let appTriggerEnabled = "appTriggerEnabled"
         static let watchedApps = "watchedApps"
         static let cpuTriggerEnabled = "cpuTriggerEnabled"
-        static let cpuThreshold = "cpuThreshold"
         static let networkTriggerEnabled = "networkTriggerEnabled"
-        static let networkThresholdKBps = "networkThresholdKBps"
         static let agentTriggerEnabled = "agentTriggerEnabled"
         static let whenDone = "whenDone"
         static let lockOnGhostMode = "lockOnGhostMode"
@@ -64,14 +62,8 @@ final class GhostSettings: ObservableObject {
     @Published var cpuTriggerEnabled: Bool {
         didSet { defaults.set(cpuTriggerEnabled, forKey: Key.cpuTriggerEnabled) }
     }
-    @Published var cpuThreshold: Double {
-        didSet { defaults.set(cpuThreshold, forKey: Key.cpuThreshold) }
-    }
     @Published var networkTriggerEnabled: Bool {
         didSet { defaults.set(networkTriggerEnabled, forKey: Key.networkTriggerEnabled) }
-    }
-    @Published var networkThresholdKBps: Double {
-        didSet { defaults.set(networkThresholdKBps, forKey: Key.networkThresholdKBps) }
     }
     @Published var agentTriggerEnabled: Bool {
         didSet { defaults.set(agentTriggerEnabled, forKey: Key.agentTriggerEnabled) }
@@ -91,9 +83,7 @@ final class GhostSettings: ObservableObject {
             Key.appTriggerEnabled: true,
             Key.watchedApps: [String](),
             Key.cpuTriggerEnabled: false,
-            Key.cpuThreshold: 60.0,
             Key.networkTriggerEnabled: false,
-            Key.networkThresholdKBps: 500.0,
             Key.agentTriggerEnabled: true,
             Key.whenDone: WhenDone.nothing.rawValue,
             Key.lockOnGhostMode: false
@@ -111,9 +101,7 @@ final class GhostSettings: ObservableObject {
         appTriggerEnabled = defaults.bool(forKey: Key.appTriggerEnabled)
         watchedApps = defaults.stringArray(forKey: Key.watchedApps) ?? []
         cpuTriggerEnabled = defaults.bool(forKey: Key.cpuTriggerEnabled)
-        cpuThreshold = defaults.double(forKey: Key.cpuThreshold)
         networkTriggerEnabled = defaults.bool(forKey: Key.networkTriggerEnabled)
-        networkThresholdKBps = defaults.double(forKey: Key.networkThresholdKBps)
         agentTriggerEnabled = defaults.bool(forKey: Key.agentTriggerEnabled)
         whenDone = WhenDone(rawValue: defaults.string(forKey: Key.whenDone) ?? "") ?? .nothing
         lockOnGhostMode = defaults.bool(forKey: Key.lockOnGhostMode)
@@ -165,26 +153,14 @@ struct GhostSettingsView: View {
     @State private var loginStatus = LoginItem.status
     @State private var loginError: String?
     @State private var newAppIdentifier = ""
-
-    private struct NetworkPreset: Identifiable {
-        let label: String
-        let value: Double
-        var id: Double { value }
-    }
+    @State private var cliMessage: String?
+    @State private var cliRefresh = 0
 
     private struct SuggestedApp: Identifiable {
         let name: String
         let bundleID: String
         var id: String { bundleID }
     }
-
-    private static let networkPresets: [NetworkPreset] = [
-        NetworkPreset(label: "100 KB/s", value: 100),
-        NetworkPreset(label: "500 KB/s", value: 500),
-        NetworkPreset(label: "1 MB/s", value: 1024),
-        NetworkPreset(label: "5 MB/s", value: 5120),
-        NetworkPreset(label: "10 MB/s", value: 10240)
-    ]
 
     private static let suggestedApps: [SuggestedApp] = [
         SuggestedApp(name: "Docker", bundleID: "com.docker.docker"),
@@ -363,32 +339,19 @@ struct GhostSettingsView: View {
                 }
             }
 
-            Toggle("Mantener despierto con CPU alta", isOn: $settings.cpuTriggerEnabled)
-            HStack {
-                Slider(value: $settings.cpuThreshold, in: 10...100, step: 5)
-                Text("≥ \(Int(settings.cpuThreshold))%")
-                    .monospacedDigit()
-                    .frame(width: 56, alignment: .trailing)
-            }
-            .disabled(!settings.cpuTriggerEnabled)
-            Text("Uso actual: " + (controller.cpuUsage.map { String(format: "%.0f%%", $0) } ?? "midiendo…"))
+            Toggle("Mientras el Mac está muy ocupado", isOn: $settings.cpuTriggerEnabled)
+            Text("Compilaciones, renders, exportaciones… (CPU por encima de \(Int(GhostController.cpuThreshold)) %). Ahora: " + (controller.cpuUsage.map { String(format: "%.0f %%", $0) } ?? "midiendo…"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
-            Toggle("Mantener despierto con tráfico de red alto", isOn: $settings.networkTriggerEnabled)
-            Picker("Umbral de red", selection: $settings.networkThresholdKBps) {
-                ForEach(Self.networkPresets) { preset in
-                    Text(preset.label).tag(preset.value)
-                }
-            }
-            .disabled(!settings.networkTriggerEnabled)
-            Text("Tráfico actual: " + (controller.networkKBps.map(GhostFormat.rate) ?? "midiendo…"))
+            Toggle("Mientras hay una descarga o subida", isOn: $settings.networkTriggerEnabled)
+            Text("Tráfico por encima de \(GhostFormat.rate(GhostController.networkThresholdKBps)). Ahora: " + (controller.networkKBps.map(GhostFormat.rate) ?? "midiendo…"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         } header: {
             Text("Triggers inteligentes")
         } footer: {
-            Text("Los triggers de CPU y red se mantienen \(Int(GhostController.triggerCooldown)) s después de bajar del umbral para no cortar descargas con picos irregulares. Se miden cada \(Int(GhostController.monitorInterval)) s.")
+            Text("CPU y red se mantienen \(Int(GhostController.triggerCooldown)) s después de bajar, para no cortar descargas con pausas.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
@@ -415,10 +378,22 @@ struct GhostSettingsView: View {
             .textSelection(.enabled)
 
             LabeledContent("Comando ghost") {
-                Text(cliPath ?? "No instalado")
-                    .font(.caption)
-                    .foregroundStyle(cliPath == nil ? Color.orange : Color.secondary)
-                    .textSelection(.enabled)
+                if let cliPath {
+                    Text(cliPath)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                } else {
+                    Button("Instalar comando") {
+                        cliMessage = GhostInstaller.installCLI()
+                        cliRefresh += 1
+                    }
+                    .controlSize(.small)
+                }
+            }
+            .id(cliRefresh)
+            if let cliMessage {
+                Text(cliMessage).font(.caption).foregroundStyle(.orange)
             }
 
             HStack {
