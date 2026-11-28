@@ -494,6 +494,9 @@ struct GhostMenuBarView: View {
             Image(systemName: "bolt.fill")
                 .font(.caption2)
                 .foregroundStyle(.yellow)
+            Text("Despierto por:")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
             ForEach(controller.triggerReasons, id: \.self) { reason in
                 Text(reason)
                     .font(.caption2.weight(.medium))
@@ -503,6 +506,7 @@ struct GhostMenuBarView: View {
             }
             Spacer(minLength: 0)
         }
+        .help("Lo que mantiene el Mac despierto ahora: apps vigiladas, agentes de IA trabajando, `ghost run`, CPU o red. Se configuran en Ajustes.")
     }
 
     private func noticeView(_ text: String) -> some View {
