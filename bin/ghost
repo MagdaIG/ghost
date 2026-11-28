@@ -5,7 +5,7 @@
 
 set -euo pipefail
 
-VERSION="1.0.0"
+VERSION="1.1.0"
 BUNDLE_ID="dev.ghost.Ghost"
 STATUS_FILE="$HOME/Library/Application Support/Ghost/status"
 PROC_PATTERN="Ghost.app/Contents/MacOS/Ghost"

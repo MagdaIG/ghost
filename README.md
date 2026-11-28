@@ -19,6 +19,32 @@ Como Caffeine o Amphetamine, pero con "modo fantasma": sistema despierto + panta
 
 ---
 
+## Descargar
+
+1. Baja **`Ghost-X.Y.Z.dmg`** de la [última versión](https://github.com/MagdaIG/ghost/releases/latest).
+2. Ábrelo y arrastra **Ghost** a **Aplicaciones**. (Si la abres desde otro sitio, Ghost se
+   ofrece a moverse sola.)
+3. Ábrela. Busca el fantasma en la barra de menú.
+
+> **La primera vez macOS puede avisar** de que no puede comprobar la app, porque todavía
+> no está firmada con una cuenta de Apple Developer. Ve a **Ajustes del Sistema →
+> Privacidad y seguridad**, baja hasta el aviso de Ghost y pulsa **«Abrir igualmente»**.
+> Solo hace falta una vez.
+
+El comando `ghost` para la terminal se instala desde **Ajustes → Terminal y Atajos →
+Instalar comando**.
+
+### Publicar una versión (mantenedores)
+
+```bash
+git tag v1.1.0 && git push origin v1.1.0
+```
+
+GitHub Actions compila la app universal (Apple Silicon + Intel), crea el `.dmg` y el `.zip`
+y los publica en Releases. Para empaquetar en local: `scripts/build-release.sh 1.1.0`.
+Con una cuenta de Apple Developer, añade los secretos descritos en
+`.github/workflows/release.yml` y las versiones saldrán firmadas y notarizadas, sin aviso.
+
 ## Instalación en 1 paso (con Claude Code)
 
 Abre Claude Code en una carpeta cualquiera y pega:

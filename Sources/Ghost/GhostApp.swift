@@ -48,6 +48,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             .store(in: &cancellables)
         refreshStatusIcon()
 
+        GhostInstaller.offerMoveIfNeeded()
+
         let welcomeKey = "didShowWelcome"
         if !UserDefaults.standard.bool(forKey: welcomeKey) {
             UserDefaults.standard.set(true, forKey: welcomeKey)

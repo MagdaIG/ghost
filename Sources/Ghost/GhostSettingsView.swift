@@ -165,6 +165,8 @@ struct GhostSettingsView: View {
     @State private var loginStatus = LoginItem.status
     @State private var loginError: String?
     @State private var newAppIdentifier = ""
+    @State private var cliMessage: String?
+    @State private var cliRefresh = 0
 
     private struct NetworkPreset: Identifiable {
         let label: String
@@ -415,10 +417,22 @@ struct GhostSettingsView: View {
             .textSelection(.enabled)
 
             LabeledContent("Comando ghost") {
-                Text(cliPath ?? "No instalado")
-                    .font(.caption)
-                    .foregroundStyle(cliPath == nil ? Color.orange : Color.secondary)
-                    .textSelection(.enabled)
+                if let cliPath {
+                    Text(cliPath)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                } else {
+                    Button("Instalar comando") {
+                        cliMessage = GhostInstaller.installCLI()
+                        cliRefresh += 1
+                    }
+                    .controlSize(.small)
+                }
+            }
+            .id(cliRefresh)
+            if let cliMessage {
+                Text(cliMessage).font(.caption).foregroundStyle(.orange)
             }
 
             HStack {
